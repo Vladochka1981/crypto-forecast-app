@@ -1,0 +1,10 @@
+[
+  {
+    "model": "attention_gru",
+    "error": "cannot access local variable 'settings' where it is not associated with a value"
+  },
+  {
+    "model": "arimax_lstm",
+    "error": "cannot access local variable 'settings' where it is not associated with a value"
+  }
+]

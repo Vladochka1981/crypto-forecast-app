@@ -1,0 +1,21 @@
+﻿venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+# модели: трекаем deploy/eval (через LFS), игнорируем archive (старые версии)
+data/models/*/archive/
+data/models_backup_*/
+data/cache/
+data/eval_viz/
+data/*.db.bak*
+data/*.db-wal
+data/*.db-shm
+*.log
+.env
+.vscode/
+.idea/
+check_schema.py
+schema.txt

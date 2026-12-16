@@ -1,0 +1,15 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.gitignore
+data/models/*/archive/
+data/cache/
+data/eval_viz/
+data/*.db.bak*
+data/*.db-wal
+data/*.db-shm
+.env
+.vscode/
+.idea/

@@ -1,0 +1,5 @@
+{
+  "epochs_actual": 500,
+  "best_epoch": 491,
+  "huber_delta": 1394.4546413463158
+}

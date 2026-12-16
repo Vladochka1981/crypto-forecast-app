@@ -1,0 +1,70 @@
+{
+  "computed_at": "2026-12-13T03:03:25.079846Z",
+  "horizons": {
+    "1": {
+      "theta_long": 0.003,
+      "theta_short": 0.003,
+      "sharpe": -0.8497620153199056,
+      "total_return": -0.01747979013363743,
+      "max_drawdown": -0.06113632381697154,
+      "win_rate": 0.33725490196078434,
+      "n_trades": 255,
+      "n_long": 118,
+      "n_short": 137,
+      "buy_hold_return": -0.24473158800182393,
+      "buy_hold_sharpe": -1.4048755103331814
+    },
+    "3": {
+      "theta_long": 0.006,
+      "theta_short": 0.003,
+      "sharpe": 0.007958070969449628,
+      "total_return": -0.0009489756122184057,
+      "max_drawdown": -0.05658423465917983,
+      "win_rate": 0.4050632911392405,
+      "n_trades": 158,
+      "n_long": 71,
+      "n_short": 87,
+      "buy_hold_return": -0.24473158800182393,
+      "buy_hold_sharpe": -1.4048755103331814
+    },
+    "6": {
+      "theta_long": 0.003,
+      "theta_short": 0.002,
+      "sharpe": -0.47680101404761976,
+      "total_return": -0.011797990013171278,
+      "max_drawdown": -0.052651910191511386,
+      "win_rate": 0.39285714285714285,
+      "n_trades": 112,
+      "n_long": 61,
+      "n_short": 51,
+      "buy_hold_return": -0.24473158800182393,
+      "buy_hold_sharpe": -1.4048755103331814
+    },
+    "12": {
+      "theta_long": 0.01,
+      "theta_short": 0.011,
+      "sharpe": -1.065765167811147,
+      "total_return": -0.02542631734276768,
+      "max_drawdown": -0.04862151640971846,
+      "win_rate": 0.4528301886792453,
+      "n_trades": 53,
+      "n_long": 32,
+      "n_short": 21,
+      "buy_hold_return": -0.24473158800182393,
+      "buy_hold_sharpe": -1.4048755103331814
+    },
+    "18": {
+      "theta_long": 0.017,
+      "theta_short": 0.012,
+      "sharpe": 1.2133065493692088,
+      "total_return": 0.021988852276730197,
+      "max_drawdown": -0.02365814757342144,
+      "win_rate": 0.6388888888888888,
+      "n_trades": 36,
+      "n_long": 20,
+      "n_short": 16,
+      "buy_hold_return": -0.24473158800182393,
+      "buy_hold_sharpe": -1.4048755103331814
+    }
+  }
+}

@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Crypto Forecast App</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="/static/js/lightweight-charts.standalone.production.js"></script>
+    <link rel="icon" href="data:,">
+</head>
+<body>
+    <h1>Crypto Forecast App</h1>
+    <p>Прогнозирование курса Bitcoin с помощью Attention-GRU и ARIMAX-LSTM.</p>
+
+    <!-- ===== Управление (горизонтально) ===== -->
+    <div class="card card-control-horizontal">
+        <div class="controls-row">
+            <div class="control-item">
+                <label for="model">Модель:</label>
+                <select id="model">
+                    <option value="arimax_lstm" selected>ARIMAX-LSTM</option>
+                    <option value="attention_gru">Attention-GRU</option>
+                    <option value="auto">Обе модели</option>
+                </select>
+            </div>
+            <div class="control-item">
+                <label for="model-version">Версия:</label>
+                <select id="model-version">
+                    <option value="">Текущая (deploy)</option>
+                </select>
+            </div>
+            <div class="control-item">
+                <label for="horizon">Горизонт:</label>
+                <select id="horizon">
+                    <option value="1">4 часа (h=1)</option>
+                    <option value="3">12 часов (h=3)</option>
+                    <option value="6">24 часа (h=6)</option>
+                    <option value="12">48 часов (h=12)</option>
+                    <option value="18">72 часа (h=18)</option>
+                    <option value="all" selected>Все горизонты</option>
+                </select>
+            </div>
+            <div class="control-item">
+                <button id="btn-forecast" onclick="runForecast()">Запустить прогноз</button>
+            </div>
+            <div class="control-item summary-item">
+                <div id="summary" class="summary" style="display:none;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Основной блок: Data status | Model quality | График | 4 карточки ===== -->
+    <div class="main-layout">
+        
+        <!-- 0. Data status (левая колонка, вертикально) -->
+        <div class="card card-status-left">
+            <h3>Data status</h3>
+            <div id="status-body" class="status-grid" style="display: flex; flex-direction: column; gap: 6px;">Загрузка...</div>
+            <div id="news-status-body" style="font-size: 0.8em; color: #495057; margin-top: 12px;">Новости: —</div>
+            <div id="planner-status-body" style="font-size: 0.8em; color: #495057; margin-top: 4px;">След. сбор свечи: —</div>
+            <div style="margin-top: 12px; padding: 8px; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px;">
+                <div style="font-size: 0.8em; color: #495057; font-weight: 600; margin-bottom: 4px;">Текущая стратегия</div>
+                <div id="strategy-status" style="font-size: 0.8em; color: #222; margin-bottom: 6px;">—</div>
+                <div style="display: flex; flex-direction: column; gap: 4px;">
+                    <select id="strategy-model" style="font-size: 0.8em; padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                        <option value="attention_gru">Attention-GRU</option>
+                        <option value="arimax_lstm">ARIMAX-LSTM</option>
+                    </select>
+                    <select id="strategy-horizon" style="font-size: 0.8em; padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                        <option value="1">h=1 (4ч)</option>
+                        <option value="3">h=3 (12ч)</option>
+                        <option value="6">h=6 (24ч)</option>
+                        <option value="12">h=12 (48ч)</option>
+                        <option value="18">h=18 (72ч)</option>
+                    </select>
+                    <button onclick="applyStrategy()" style="font-size: 0.8em; padding: 4px; background: #673ab7; color: white; border: none; border-radius: 4px; cursor: pointer;">Применить</button>
+                    <span id="strategy-msg" style="font-size: 0.75em; color: #666;"></span>
+                </div>
+            </div>
+            <div style="font-size: 0.8em; color: #495057; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 6px; padding: 6px 10px; margin-top: 16px;">
+                Последнее переобучение: <b id="last-retrain-date">—</b>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px;">
+                <button id="btn-retrain" class="btn btn-sm btn-warning" onclick="triggerRetrain()" style="white-space: normal; background-color: #ff9800; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer;">
+                    🔄 Переобучить (3 часа)
+                </button>
+                <button id="btn-export" onclick="exportCsv()" style="white-space: normal; background-color: #2196f3; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer;">
+                    📥 Скачать CSV прогнозов
+                </button>
+                <button onclick="exportFeatures()" style="white-space: normal; background-color: #4caf50; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer;">
+                    📊 Скачать датасет признаков
+                </button>
+                <span id="retrain-status" style="font-size: 0.8em; color: #666;"></span>
+            </div>
+            <div id="warnings-body" class="warnings" style="margin-top: 16px;"></div>
+        </div>
+
+        <!-- 1. Model quality (вертикально) -->
+        <div class="card card-quality">
+            <h3>Model quality</h3>
+            <div id="model-quality-body" class="dash-body">Загрузка...</div>
+            <div id="backtest-body" class="backtest"></div>
+            <div id="comparison-body" class="comparison"></div>
+        </div>
+
+        <!-- 2. График и симулятор -->
+        <div class="card chart-panel">
+            <h3>График</h3>
+            <div id="chart"></div>
+            <div id="forecast-result"></div>
+            
+            <!-- Блок графика капитала -->
+            <div class="card" style="margin-top: 20px; padding: 15px;">
+                <h3 style="margin-top: 0;">Динамика капитала (Equity Curve)</h3>
+                <div id="equity-chart" style="height: 150px; width: 100%;"></div>
+            </div>
+
+            <!-- Блок истории сделок -->
+            <div class="card" style="margin-top: 20px; padding: 15px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                    <h3 style="margin: 0;">История виртуальных сделок</h3>
+                    <a href="/export_trades" class="btn-secondary" style="padding: 5px 10px; font-size: 12px; text-decoration: none;">Скачать историю (CSV)</a>
+                </div>
+                <div id="trades-history" style="max-height: 300px; overflow-y: auto;">
+                    Загрузка...
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. Правые карточки -->
+        <div class="right-cards">
+            <div class="card card-fng">
+                <h3>Fear &amp; Greed</h3>
+                <div id="fng-body" class="dash-body" style="text-align:center;">Загрузка...</div>
+            </div>
+            <div class="card card-price">
+                            <h3>BTC / USD</h3>
+                            <div id="price-body" class="dash-body">Загрузка...</div>
+                            <div id="live-price-body" style="font-size: 0.85em; margin-top: 8px; padding: 6px; background: #f0fdf4; border-radius: 4px; border: 1px solid #bbf7d0;">
+                                Живая цена: —
+                            </div>
+                            <button onclick="refreshLivePrice()" style="margin-top: 6px; width: 100%; font-size: 0.8em; padding: 4px 8px; background: #22c55e; color: white; border: none; border-radius: 4px; cursor: pointer;">
+                                🔄 Обновить цену
+                            </button>
+                        </div>
+            <div class="card card-signal">
+                <h3>Trading Signal</h3>
+                <div id="signal-body" class="dash-body">Загрузка...</div>
+            </div>
+            <div class="card" id="virtual-portfolio">
+                <h3>Виртуальный счет</h3>
+                <div id="vp-content">Загрузка...</div>
+            </div>
+        </div>
+
+        <!-- 4. Новости (крайняя правая колонка, полная высота) -->
+        <div class="card card-news">
+            <h3>Новости</h3>
+            <div id="news-body" class="dash-body" style="overflow-y: auto; font-size: 0.85em;">Загрузка...</div>
+        </div>
+
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
