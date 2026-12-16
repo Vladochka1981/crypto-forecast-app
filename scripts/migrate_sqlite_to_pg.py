@@ -28,10 +28,7 @@ logging.basicConfig(
 log = logging.getLogger("migrate")
 
 SQLITE_URL = os.getenv("SQLITE_URL", "sqlite:///data/crypto.db")
-PG_URL = os.getenv(
-    "PG_URL",
-    "postgresql://crypto:crypto@localhost:5432/crypto",
-)
+PG_URL = os.getenv("PG_URL") or os.getenv("DB_URL") or "postgresql://crypto:crypto@localhost:5432/crypto"
 
 # (table, columns, conflict_target)
 TABLES = [
