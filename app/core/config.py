@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     # --- Пути ---
     data_dir: Path = Path("data")
-    models_dir: Path = Path("data/models/deploy")
+    models_dir: Path = Path("data/models")
     cache_dir: Path = Path("data/cache")
     db_path: Path = Path("data/crypto.db")
     db_url: str = "sqlite:///data/crypto.db"
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     model_selector: dict = Field(default_factory=dict)
 
     # --- Attention-GRU ---
-    gru_model_dir: Path = Path("data/models/attention_gru")
+    gru_model_dir: Path = Path("data/models/attention_gru/deploy")
     gru_model_file: str = "attention_gru.keras"
     gru_scaler_x_file: str = "scaler_X.pkl"
     gru_scaler_y_file: str = "scaler_y.pkl"
@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     gru_config_file: str = "model_config.json"
 
     # --- ARIMAX-LSTM ---
-    arimax_model_dir: Path = Path("data/models/arimax_lstm")
+    arimax_model_dir: Path = Path("data/models/arimax_lstm/deploy")
     arimax_models_subdir: str = "models_per_h"
     arimax_state_file: str = "arima_result.pkl"
     arimax_config_file: str = "config.json"
