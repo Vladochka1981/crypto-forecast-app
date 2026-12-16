@@ -26,9 +26,7 @@ services:
       DB_URL: postgresql://${POSTGRES_USER:-crypto}:${POSTGRES_PASSWORD:-crypto}@postgres:5432/${POSTGRES_DB:-crypto}
     ports: ["8000:8000"]
     volumes:
-      - ./data/models:/app/data/models
-      - ./data/cache:/app/data/cache
-      - ./data/crypto.db:/app/data/crypto.db:ro
+      - ./data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
