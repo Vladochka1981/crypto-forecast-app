@@ -959,6 +959,7 @@ async function loadVirtualPortfolio() {
                         <tr style="border-bottom: 1px solid #ddd; text-align: left;">
                             <th style="padding: 5px;">Дата открытия</th>
                             <th style="padding: 5px;">Дата закрытия</th>
+                            <th style="padding: 5px;">Модель</th>
                             <th style="padding: 5px;">Время</th>
                             <th style="padding: 5px;">Напр.</th>
                             <th style="padding: 5px;">Вход</th>
@@ -972,11 +973,13 @@ async function loadVirtualPortfolio() {
                     const pnlColor = t.pnl >= 0 ? '#22c55e' : '#ef4444';
                     const openDate = t.opened_at ? String(t.opened_at).slice(0, 10) : '—';
                     const closeDate = t.closed_at ? String(t.closed_at).slice(0, 10) : '—';
+                    const modelLabel = t.model_name === 'attention_gru' ? 'GRU' : 'ARIMAX';
                     const timeStr = `${mskTimeFromSqlite(t.opened_at)}→${mskTimeFromSqlite(t.closed_at)}`;
                     const manualBadge = t.manual ? ' 🖐' : '';
                     table += `<tr style="border-bottom: 1px solid #eee;">
                         <td style="padding: 5px;">${openDate}</td>
                         <td style="padding: 5px;">${closeDate}</td>
+                        <td style="padding: 5px;">${modelLabel} h=${t.horizon}</td>
                         <td style="padding: 5px; font-size: 11px;">${timeStr}</td>
                         <td style="padding: 5px; color: ${t.direction === 'BUY' ? '#22c55e' : '#ef4444'}">${t.direction}${manualBadge}</td>
                         <td style="padding: 5px;">$${t.entry_price.toFixed(2)}</td>
