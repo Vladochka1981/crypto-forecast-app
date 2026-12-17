@@ -52,7 +52,7 @@ TABLES = [
       "is_updated", "alpha_t", "version"],
      None),  # id SERIAL — пропускаем, ON CONFLICT не нужен
     ("model_versions",
-     ["model_name", "version", "file_path", "is_active",
+     ["id", "model_name", "version", "file_path", "is_active",
       "trained_at", "created_at", "metrics_snapshot",
       "dataset_fingerprint"],
      "model_name, version"),
@@ -94,8 +94,10 @@ async def migrate_table(src: DatabaseRepository, dst: DatabaseRepository,
     placeholders = ", ".join("?" for _ in cols)
     sql = f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders})"
     if conflict:
+        # id (первичный ключ) не обновляем при конфликте — переносим явно
+        skip = set(conflict.split(", ")) | {"id"}
         updates = ", ".join(
-            f"{c}=EXCLUDED.{c}" for c in cols if c not in conflict.split(", ")
+            f"{c}=EXCLUDED.{c}" for c in cols if c not in skip
         )
         sql += f" ON CONFLICT ({conflict}) DO UPDATE SET {updates}"
     else:
@@ -139,6 +141,19 @@ async def main() -> int:
         log.warning("Миграция завершена с %d ошибками (пропущено таблиц)", failures)
     else:
         log.info("Миграция завершена.")
+
+    # Выравниваем SERIAL-последовательность model_versions (id перенесены явно),
+    # иначе следующая вставка без id наткнётся на занятый первичный ключ.
+    try:
+        async with dst._connect() as conn:
+            await dst._fetchone(
+                conn,
+                "SELECT setval(pg_get_serial_sequence('model_versions','id'), "
+                "COALESCE((SELECT MAX(id) FROM model_versions), 1))",
+            )
+    except Exception:
+        log.exception("Не удалось выровнять sequence model_versions")
+
     return 0 if failures == 0 else 1
 
 
