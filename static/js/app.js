@@ -957,7 +957,8 @@ async function loadVirtualPortfolio() {
                     <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                     <thead>
                         <tr style="border-bottom: 1px solid #ddd; text-align: left;">
-                            <th style="padding: 5px;">Дата</th>
+                            <th style="padding: 5px;">Дата открытия</th>
+                            <th style="padding: 5px;">Дата закрытия</th>
                             <th style="padding: 5px;">Время</th>
                             <th style="padding: 5px;">Напр.</th>
                             <th style="padding: 5px;">Вход</th>
@@ -969,11 +970,13 @@ async function loadVirtualPortfolio() {
                 
                 data.history.forEach(t => {
                     const pnlColor = t.pnl >= 0 ? '#22c55e' : '#ef4444';
-                    const date = t.closed_at ? String(t.closed_at).slice(0, 10) : '—';
+                    const openDate = t.opened_at ? String(t.opened_at).slice(0, 10) : '—';
+                    const closeDate = t.closed_at ? String(t.closed_at).slice(0, 10) : '—';
                     const timeStr = `${mskTimeFromSqlite(t.opened_at)}→${mskTimeFromSqlite(t.closed_at)}`;
                     const manualBadge = t.manual ? ' 🖐' : '';
                     table += `<tr style="border-bottom: 1px solid #eee;">
-                        <td style="padding: 5px;">${date}</td>
+                        <td style="padding: 5px;">${openDate}</td>
+                        <td style="padding: 5px;">${closeDate}</td>
                         <td style="padding: 5px; font-size: 11px;">${timeStr}</td>
                         <td style="padding: 5px; color: ${t.direction === 'BUY' ? '#22c55e' : '#ef4444'}">${t.direction}${manualBadge}</td>
                         <td style="padding: 5px;">$${t.entry_price.toFixed(2)}</td>
