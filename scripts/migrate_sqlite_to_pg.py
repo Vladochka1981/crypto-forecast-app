@@ -127,15 +127,19 @@ async def main() -> int:
         log.error("Не удалось подключиться к Postgres: %s", e)
         return 1
 
+    failures = 0
     for table, cols, conflict in TABLES:
         try:
             await migrate_table(src, dst, table, cols, conflict)
         except Exception:
-            log.exception("Ошибка миграции таблицы %s", table)
-            return 1
+            log.exception("Ошибка миграции таблицы %s — продолжаем", table)
+            failures += 1
 
-    log.info("Миграция завершена.")
-    return 0
+    if failures:
+        log.warning("Миграция завершена с %d ошибками (пропущено таблиц)", failures)
+    else:
+        log.info("Миграция завершена.")
+    return 0 if failures == 0 else 1
 
 
 if __name__ == "__main__":

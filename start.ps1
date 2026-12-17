@@ -96,13 +96,14 @@ while ($true) {
 Write-Host ""
 Write-Host "База данных готова!" -ForegroundColor Green
 
-# [4/5] Миграция данных (только если база пуста)
+# [4/5] Миграция данных (если хотя бы одна ключевая таблица пуста)
 Write-Host "[4/5] Проверяем данные в базе..." -ForegroundColor Yellow
-$countOutput = docker compose exec -T postgres psql -U crypto -d crypto -t -c "SELECT COUNT(*) FROM klines;"
-$count = $countOutput.Trim()
+$countKlines = (docker compose exec -T postgres psql -U crypto -d crypto -t -c "SELECT COUNT(*) FROM klines;").Trim()
+$countTrades = (docker compose exec -T postgres psql -U crypto -d crypto -t -c "SELECT COUNT(*) FROM virtual_trades;").Trim()
+$countNews = (docker compose exec -T postgres psql -U crypto -d crypto -t -c "SELECT COUNT(*) FROM news;").Trim()
 
-if ($count -eq "0" -or [string]::IsNullOrEmpty($count)) {
-    Write-Host "База пуста. Загружаем данные из SQLite (это может занять минуту)..." -ForegroundColor Yellow
+if ($countKlines -eq "0" -or $countTrades -eq "0" -or $countNews -eq "0") {
+    Write-Host "База неполная (klines=$countKlines, trades=$countTrades, news=$countNews). Загружаем данные из SQLite..." -ForegroundColor Yellow
     docker compose exec -T app python scripts/migrate_sqlite_to_pg.py
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[ОШИБКА] Миграция завершилась с ошибкой. Проверьте логи выше." -ForegroundColor Red
@@ -111,7 +112,7 @@ if ($count -eq "0" -or [string]::IsNullOrEmpty($count)) {
     }
     Write-Host "Данные успешно загружены!" -ForegroundColor Green
 } else {
-    Write-Host "Данные уже загружены (найдено $count свечей). Пропускаем миграцию." -ForegroundColor Green
+    Write-Host "Данные уже загружены (klines=$countKlines, trades=$countTrades, news=$countNews). Пропускаем миграцию." -ForegroundColor Green
 }
 
 # [5/5] Ожидание готовности приложения (чтобы сайт не открылся раньше времени)
