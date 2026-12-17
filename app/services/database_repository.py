@@ -623,8 +623,8 @@ class DatabaseRepository:
             "closed_at = datetime('now') WHERE id = ?")
         q_port = self._sql("INSERT INTO virtual_portfolio (balance) VALUES (?)")
         async with self._connect() as conn:
-            await conn.execute(q_upd, (exit_price, net_pnl, trade_id))
-            await conn.execute(q_port, (new_balance,))
+            await self._execute(conn, q_upd, (exit_price, net_pnl, trade_id))
+            await self._execute(conn, q_port, (new_balance,))
 
     async def get_closed_trades(self, limit: int = 20) -> list[dict]:
         """Последние закрытые сделки (id DESC), все колонки."""
@@ -652,8 +652,8 @@ class DatabaseRepository:
         q_ins = self._sql(
             "INSERT INTO strategy_config (model_name, horizon) VALUES (?, ?)")
         async with self._connect() as conn:
-            await conn.execute(q_del)
-            await conn.execute(q_ins, (model_name, horizon))
+            await self._execute(conn, q_del)
+            await self._execute(conn, q_ins, (model_name, horizon))
 
     async def get_news(self, limit: int = 15) -> list[dict]:
         """Последние новости (pub_date DESC): [{pub_date, title, description, categories, link}, ...]."""
