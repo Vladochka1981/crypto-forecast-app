@@ -41,23 +41,29 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "Docker запущен!" -ForegroundColor Green
 }
 
+# [1/5] Создание .env (БЕЗ BOM)
 if (-not (Test-Path ".env")) {
     Write-Host "[1/5] Создаем файл конфигурации .env..." -ForegroundColor Yellow
-    
+
     if (Test-Path ".env.example") {
-        Copy-Item ".env.example" ".env"
+        # Копируем шаблон без BOM (иначе docker-compose может неверно прочитать первую строку)
+        $content = Get-Content ".env.example" -Raw -Encoding UTF8
+        [System.IO.File]::WriteAllText("$PWD\.env", $content, (New-Object System.Text.UTF8Encoding $false))
     } else {
-        Set-Content -Path ".env" -Value "FRED_API_KEY="
+        Write-Host "[ОШИБКА] Файл .env.example не найден!" -ForegroundColor Red
+        pause
+        exit
     }
-    
+
     Write-Host ""
     Write-Host "Введите ваш ключ FRED API (если есть). Если ключа нет, нажмите Enter."
     $fredKey = Read-Host "FRED_API_KEY"
-    
+
     if (-not [string]::IsNullOrWhiteSpace($fredKey)) {
         $content = Get-Content ".env"
         $content = $content -replace "^FRED_API_KEY=.*", "FRED_API_KEY=$fredKey"
-        Set-Content -Path ".env" -Value $content -Encoding UTF8
+        # Запись БЕЗ BOM
+        [System.IO.File]::WriteAllText("$PWD\.env", ($content -join "`r`n"), (New-Object System.Text.UTF8Encoding $false))
         Write-Host "Ключ сохранен!" -ForegroundColor Green
     } else {
         Write-Host "Ключ пропущен." -ForegroundColor Gray
@@ -66,6 +72,7 @@ if (-not (Test-Path ".env")) {
     Write-Host "[1/5] Файл .env уже существует. Используем сохраненные настройки." -ForegroundColor Yellow
 }
 
+# [2/5] Запуск контейнеров
 Write-Host "[2/5] Собираем и запускаем контейнеры (это может занять время)..." -ForegroundColor Yellow
 docker compose up -d --build
 if ($LASTEXITCODE -ne 0) {
@@ -74,12 +81,13 @@ if ($LASTEXITCODE -ne 0) {
     exit
 }
 
+# [3/5] Ожидание готовности PostgreSQL
 Write-Host "[3/5] Ожидаем готовности PostgreSQL" -ForegroundColor Yellow -NoNewline
 $dots = "."
 while ($true) {
     docker compose exec -T postgres pg_isready -U crypto -d crypto *> $null
     if ($LASTEXITCODE -eq 0) { break }
-    
+
     Write-Host $dots -NoNewline
     Start-Sleep -Seconds 1
     $dots += "."
@@ -88,6 +96,7 @@ while ($true) {
 Write-Host ""
 Write-Host "База данных готова!" -ForegroundColor Green
 
+# [4/5] Миграция данных (только если база пуста)
 Write-Host "[4/5] Проверяем данные в базе..." -ForegroundColor Yellow
 $countOutput = docker compose exec -T postgres psql -U crypto -d crypto -t -c "SELECT COUNT(*) FROM klines;"
 $count = $countOutput.Trim()
@@ -95,20 +104,45 @@ $count = $countOutput.Trim()
 if ($count -eq "0" -or [string]::IsNullOrEmpty($count)) {
     Write-Host "База пуста. Загружаем данные из SQLite (это может занять минуту)..." -ForegroundColor Yellow
     docker compose exec -T app python scripts/migrate_sqlite_to_pg.py
-    #python scripts/migrate_sqlite_to_pg.py  #упадет, если не установлен python 
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ОШИБКА] Миграция завершилась с ошибкой. Проверьте логи выше." -ForegroundColor Red
+        pause
+        exit
+    }
     Write-Host "Данные успешно загружены!" -ForegroundColor Green
 } else {
     Write-Host "Данные уже загружены (найдено $count свечей). Пропускаем миграцию." -ForegroundColor Green
 }
 
-Write-Host "[5/5] Все готово!" -ForegroundColor Yellow
+# [5/5] Ожидание готовности приложения (чтобы сайт не открылся раньше времени)
+Write-Host "[5/5] Ожидаем полной загрузки приложения..." -ForegroundColor Yellow -NoNewline
+$appReady = $false
+$attempts = 0
+while (-not $appReady -and $attempts -lt 120) {
+    Start-Sleep -Seconds 1
+    $attempts++
+    try {
+        $response = Invoke-WebRequest -Uri "http://localhost:8000/" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+        if ($response.StatusCode -eq 200) {
+            $appReady = $true
+        }
+    } catch {
+        # Ещё не готово — ждём дальше
+    }
+    Write-Host "." -NoNewline
+}
 Write-Host ""
-Write-Host "========================================================" -ForegroundColor Green
-Write-Host "✅ Приложение успешно запущено!" -ForegroundColor Green
-Write-Host "🌐 Открываем http://localhost:8000/" -ForegroundColor Green
-Write-Host "========================================================" -ForegroundColor Green
-Start-Sleep -Seconds 2
-Start-Process "http://localhost:8000/"
+
+if ($appReady) {
+    Write-Host "========================================================" -ForegroundColor Green
+    Write-Host "✅ Приложение успешно запущено!" -ForegroundColor Green
+    Write-Host "🌐 Открываем http://localhost:8000/" -ForegroundColor Green
+    Write-Host "========================================================" -ForegroundColor Green
+    Start-Process "http://localhost:8000/"
+} else {
+    Write-Host "⚠️ Приложение запущено, но не отвечает. Проверьте логи:" -ForegroundColor Red
+    Write-Host "   docker compose logs app --tail 50" -ForegroundColor Gray
+}
 
 Write-Host ""
 Write-Host "Для остановки приложения выполните: docker compose down"
