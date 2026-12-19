@@ -54,6 +54,14 @@ function mskTimeFromSqlite(s) {
     return _mskTimeOnly.format(d);
 }
 
+// 'YYYY-MM-DD ...' (UTC, как в БД) -> 'ДД-ММ-ГГГГ'
+function fmtDateDDMMYYYY(s) {
+    if (!s) return '—';
+    const d = String(s).slice(0, 10);  // 'YYYY-MM-DD'
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    return `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;  // 'ДД-ММ-ГГГГ'
+}
+
 // 'YYYY-MM-DD HH:MM:SS' (UTC) -> 'ДД.ММ ЧЧ:ММ' по Москве
 function mskDateTimeFromSqlite(s) {
     if (!s) return '—';
@@ -925,20 +933,25 @@ async function loadVirtualPortfolio() {
         const el = document.getElementById('vp-content');
         if (el) {
             let html = `<div style="font-size: 24px; font-weight: bold; margin-bottom: 10px;">$${data.balance.toFixed(2)}</div>`;
-            if (data.open_trade) {
-                const t = data.open_trade;
-                const color = t.direction === 'BUY' ? '#22c55e' : '#ef4444';
-                const manualBadge = t.manual ? ' <span title="Ручная сделка">🖐</span>' : '';
-                html += `<div>Открыта позиция: <span style="color: ${color}; font-weight: bold;">${t.direction}</span>${manualBadge}</div>`;
-                html += `<div style="font-size: 12px; color: #666;">Открыта (МСК): ${mskDateTimeFromSqlite(t.opened_at)}</div>`;
-                html += `<div style="font-size: 12px; color: #666;">Модель: ${t.model_name}, h=${t.horizon}</div>`;
-                html += `<div style="font-size: 12px; color: #666;">Цена входа: $${t.entry_price.toFixed(2)}</div>`;
+            const openTrades = data.open_trades || [];
+            if (openTrades.length > 0) {
+                html += `<div style="font-weight: bold; margin-bottom: 4px;">Открытые позиции (${openTrades.length}):</div>`;
+                openTrades.forEach(t => {
+                    const color = t.direction === 'BUY' ? '#22c55e' : '#ef4444';
+                    const manualBadge = t.manual ? ' <span title="Ручная сделка">🖐</span>' : '';
+                    html += `<div style="margin-bottom: 6px; padding: 6px; border: 1px solid #eee; border-radius: 4px;">`;
+                    html += `<div><span style="color: ${color}; font-weight: bold;">${t.direction}</span>${manualBadge} — $${t.entry_price.toFixed(2)}</div>`;
+                    html += `<div style="font-size: 12px; color: #666;">Открыта (МСК): ${mskDateTimeFromSqlite(t.opened_at)}</div>`;
+                    html += `<div style="font-size: 12px; color: #666;">Модель: ${t.model_name}, h=${t.horizon}</div>`;
+                    html += `</div>`;
+                });
             } else {
                 html += `<div style="color: #666;">Нет открытых позиций</div>`;
             }
-            // Кнопки ручной торговли (активны, только если нет открытой сделки)
-            const disabled = data.open_trade ? 'disabled' : '';
-            const op = data.open_trade ? 'opacity: 0.45; cursor: not-allowed;' : 'cursor: pointer;';
+            // Кнопки ручной торговли (активны, если свободного депозита хватает на сделку $1000)
+            const canTrade = data.balance >= 1000;
+            const disabled = canTrade ? '' : 'disabled';
+            const op = canTrade ? 'cursor: pointer;' : 'opacity: 0.45; cursor: not-allowed;';
             html += `<div style="margin-top: 12px; display: flex; gap: 6px;">`;
             html += `<button onclick="openManualTrade('BUY')" ${disabled} style="flex:1; padding: 6px; background: #22c55e; color: white; border: none; border-radius: 4px; ${op} font-size: 13px;">📈 Купить</button>`;
             html += `<button onclick="openManualTrade('SELL')" ${disabled} style="flex:1; padding: 6px; background: #ef4444; color: white; border: none; border-radius: 4px; ${op} font-size: 13px;">📉 Продать</button>`;
@@ -971,8 +984,8 @@ async function loadVirtualPortfolio() {
                 
                 data.history.forEach(t => {
                     const pnlColor = t.pnl >= 0 ? '#22c55e' : '#ef4444';
-                    const openDate = t.opened_at ? String(t.opened_at).slice(0, 10) : '—';
-                    const closeDate = t.closed_at ? String(t.closed_at).slice(0, 10) : '—';
+                    const openDate = fmtDateDDMMYYYY(t.opened_at);
+                    const closeDate = fmtDateDDMMYYYY(t.closed_at);
                     const modelLabel = t.model_name === 'attention_gru' ? 'GRU' : 'ARIMAX';
                     const timeStr = `${mskTimeFromSqlite(t.opened_at)}→${mskTimeFromSqlite(t.closed_at)}`;
                     const manualBadge = t.manual ? ' 🖐' : '';

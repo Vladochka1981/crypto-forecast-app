@@ -284,16 +284,16 @@ async def export_predictions():
     
 @router.get("/virtual_portfolio")
 async def get_virtual_portfolio():
-    """Виртуальный счёт: баланс, открытая позиция, история сделок."""
+    """Виртуальный счёт: баланс, открытые позиции, история сделок."""
     from app.services.database_repository import db_repository
 
     balance = await db_repository.get_balance()
-    open_trade = await db_repository.get_open_trade()
+    open_trades = await db_repository.get_open_trades()
     history = await db_repository.get_closed_trades(limit=20)
 
     return JSONResponse({
         "balance": balance,
-        "open_trade": open_trade,
+        "open_trades": open_trades,
         "history": history
     })
     

@@ -582,6 +582,12 @@ class DatabaseRepository:
             return await self._fetchone(conn,
                 "SELECT * FROM virtual_trades WHERE status = 'OPEN' ORDER BY id DESC LIMIT 1")
 
+    async def get_open_trades(self) -> list[dict]:
+        """Все открытые виртуальные сделки (по возрастанию времени открытия)."""
+        async with self._connect() as conn:
+            return await self._fetchall(conn,
+                "SELECT * FROM virtual_trades WHERE status = 'OPEN' ORDER BY opened_at ASC, id ASC")
+
     async def get_trade_by_id(self, trade_id: int) -> dict | None:
         """Виртуальная сделка по id (или None)."""
         async with self._connect() as conn:

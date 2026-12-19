@@ -3,6 +3,7 @@
 Async-версия: AsyncIOScheduler в том же event loop, что FastAPI.
 Все вызовы db_repository — await.
 """
+import asyncio
 import logging
 import subprocess
 import sys
@@ -22,6 +23,16 @@ logger = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# Виртуальная торговля: фиксированный размер позиции и минимальный свободный депозит.
+# Обе величины равны $1000 по ТЗ: новая сделка открывается, если свободного баланса
+# хватает на одну сделку (в минус от депозита не уходим).
+TRADE_SIZE = 1000.0          # размер каждой сделки, USD
+MIN_FREE_BALANCE = 1000.0    # минимальный свободный остаток для новой сделки, USD
+
+# Сериализует «проверку баланса + открытие сделки» (робот и ручные входы),
+# чтобы два одновременных входа не ушли в минус из-за гонки.
+_trade_lock = asyncio.Lock()
 
 
 async def _update_aci():
@@ -80,40 +91,42 @@ async def _open_trade(direction: str, manual: bool = False) -> dict:
     from datetime import datetime, timedelta, timezone as _tz
     from app.services.data_collector import data_collector
 
-    # 1. Если уже есть открытая сделка — не открываем вторую
-    open_trade = await db_repository.get_open_trade()
-    if open_trade:
-        raise RuntimeError("Уже есть открытая сделка")
-
-    # 2. Стратегия (модель + горизонт) для авто-закрытия
+    # 1. Стратегия (модель + горизонт) для авто-закрытия
     strategy = await db_repository.get_strategy_config()
     if not strategy:
         raise RuntimeError("Стратегия не задана (strategy_config пуст)")
     model_name = strategy["model_name"]
     horizon = strategy["horizon"]
 
-    # 3. Текущая цена (реальный вход по рынку)
+    # 2. Текущая цена (реальный вход по рынку) — вне критической секции
     current_price = await data_collector.get_current_price("BTCUSDT")
-    balance = await db_repository.get_balance()
 
     FEE_RATE = 0.001        # 0.1% комиссия биржи
     SLIPPAGE = 0.0001       # 0.01% проскальзывание (совпадает с бэктестом)
 
-    position_value = balance * 0.10
+    # 3. Критическая секция: проверка баланса + списание (атомарно по lock),
+    #    чтобы два одновременных входа не ушли в минус из-за гонки.
+    async with _trade_lock:
+        balance = await db_repository.get_balance()
+        if balance < MIN_FREE_BALANCE:
+            raise RuntimeError(
+                f"Недостаточно свободного депозита: {balance:.2f} < {MIN_FREE_BALANCE:.2f}")
 
-    if direction == "BUY":
-        entry_price = current_price * (1 + SLIPPAGE)
-    else:
-        entry_price = current_price * (1 - SLIPPAGE)
+        position_value = TRADE_SIZE
 
-    qty_gross = position_value / entry_price
-    qty = qty_gross * (1 - FEE_RATE)
-    new_balance = balance - position_value
+        if direction == "BUY":
+            entry_price = current_price * (1 + SLIPPAGE)
+        else:
+            entry_price = current_price * (1 - SLIPPAGE)
 
-    trade_id = await db_repository.open_virtual_trade(
-        model_name, horizon, direction, entry_price, qty, new_balance,
-        manual=manual,
-    )
+        qty_gross = position_value / entry_price
+        qty = qty_gross * (1 - FEE_RATE)
+        new_balance = balance - position_value
+
+        trade_id = await db_repository.open_virtual_trade(
+            model_name, horizon, direction, entry_price, qty, new_balance,
+            manual=manual,
+        )
 
     # 4. Точный таймер закрытия: opened_at + horizon*4h
     close_at = datetime.now(_tz.utc) + timedelta(hours=horizon * 4)
@@ -147,9 +160,9 @@ async def _check_signal_and_open():
     from app.services.orchestrator import orchestrator
 
     try:
-        # 1. Если уже есть открытая сделка — ничего не делаем
-        open_trade = await db_repository.get_open_trade()
-        if open_trade:
+        # 1. Свободный депозит: если меньше MIN_FREE_BALANCE — новую сделку не открываем
+        balance = await db_repository.get_balance()
+        if balance < MIN_FREE_BALANCE:
             return
 
         # 2. Читаем стратегию
@@ -259,22 +272,23 @@ async def _update_virtual_trading():
     from app.services.data_collector import data_collector
 
     try:
-        open_trade = await db_repository.get_open_trade()
-        if not open_trade:
+        open_trades = await db_repository.get_open_trades()
+        if not open_trades:
             return  # нечего закрывать
 
-        # Горизонт самой сделки (сохранён при открытии), а не текущей стратегии
-        horizon = int(open_trade["horizon"])
-
         current_time = datetime.now(_tz.utc)
-        opened_at = datetime.fromisoformat(str(open_trade["opened_at"]))
-        if opened_at.tzinfo is None:
-            opened_at = opened_at.replace(tzinfo=_tz.utc)
-        time_held = (current_time - opened_at).total_seconds() / 3600
+        for open_trade in open_trades:
+            # Горизонт самой сделки (сохранён при открытии), а не текущей стратегии
+            horizon = int(open_trade["horizon"])
 
-        # Если прошло заданное время (h * 4 часа) — закрываем
-        if time_held >= horizon * 4:
-            await _close_single_trade(int(open_trade["id"]))
+            opened_at = datetime.fromisoformat(str(open_trade["opened_at"]))
+            if opened_at.tzinfo is None:
+                opened_at = opened_at.replace(tzinfo=_tz.utc)
+            time_held = (current_time - opened_at).total_seconds() / 3600
+
+            # Если прошло заданное время (h * 4 часа) — закрываем
+            if time_held >= horizon * 4:
+                await _close_single_trade(int(open_trade["id"]))
     except Exception:
         logger.exception("scheduler: _update_virtual_trading failed")
 
@@ -336,10 +350,12 @@ async def _close_single_trade(trade_id: int):
         # position_value = qty * entry_price / (1 - FEE_RATE)
         capital_used = (qty * entry_price) / (1 - FEE_RATE)
 
-        balance = await db_repository.get_balance()
-        new_balance = balance + capital_used + net_pnl
-
-        await db_repository.close_virtual_trade(trade_id, exit_price, net_pnl, new_balance)
+        # Критическая секция: чтение баланса + запись (атомарно по lock),
+        # чтобы два одновременных закрытия не потеряли возврат капитала.
+        async with _trade_lock:
+            balance = await db_repository.get_balance()
+            new_balance = balance + capital_used + net_pnl
+            await db_repository.close_virtual_trade(trade_id, exit_price, net_pnl, new_balance)
 
         # Снимаем отработанный one-shot таймер (если он ещё висит)
         try:
