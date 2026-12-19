@@ -114,6 +114,56 @@ class ExternalDataCollector:
         merged = merged.drop_duplicates(subset=["date"]).sort_values("date")
         return merged.reset_index(drop=True)
 
+    async def _fetch_mempool_onchain(self) -> pd.DataFrame:
+        """Fallback-источник ончейн-данных: mempool.space (бесплатный, без ключа).
+
+        Возвращает DataFrame [date, hash_rate, difficulty] или пустой.
+        hash_rate масштабируется в TH/s (как у Blockchain.com): avgHashrate (H/s) / 1e12.
+        difficulty совпадает по масштабу с Blockchain.com (проверено).
+        """
+        url = "https://mempool.space/api/v1/mining/hashrate/1m"
+        try:
+            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        logger.warning("mempool.space: HTTP %s", resp.status)
+                        return pd.DataFrame()
+                    data = await resp.json()
+        except Exception as e:
+            logger.warning("mempool.space: ошибка: %s", e)
+            return pd.DataFrame()
+
+        rows = []
+        for h in data.get("hashrates", []):
+            ts = h.get("timestamp")
+            val = h.get("avgHashrate")
+            if ts is not None and val is not None:
+                rows.append({
+                    "date": pd.to_datetime(int(ts), unit="s", utc=True).floor("D"),
+                    "hash_rate": float(val) / 1e12,  # H/s -> TH/s (масштаб Blockchain.com)
+                })
+        df = pd.DataFrame(rows)
+
+        diff_rows = []
+        for d in data.get("difficulty", []):
+            ts = d.get("time")
+            val = d.get("difficulty")
+            if ts is not None and val is not None:
+                diff_rows.append({
+                    "date": pd.to_datetime(int(ts), unit="s", utc=True).floor("D"),
+                    "difficulty": float(val),
+                })
+        if diff_rows:
+            df_diff = pd.DataFrame(diff_rows)
+            if df.empty:
+                df = df_diff
+            else:
+                df = df.merge(df_diff, on="date", how="outer")
+        if not df.empty:
+            df = df.drop_duplicates(subset=["date"]).sort_values("date")
+            df = df.reset_index(drop=True)
+        return df
+
     async def get_onchain(self, force_refresh: bool = False) -> tuple[pd.DataFrame, bool]:
         """
         Полная загрузка всех ончейн-метрик.
@@ -123,8 +173,19 @@ class ExternalDataCollector:
 
         async def loader() -> list[dict]:
             frames = []
+            mempool_df: pd.DataFrame | None = None  # ленивый fallback
             for chart in BLOCKCHAIN_CHARTS:
                 df = await self._fetch_blockchain_chart(chart)
+                if df.empty and chart in ("hash-rate", "difficulty"):
+                    # Fallback: mempool.space (Blockchain.com недоступен)
+                    if mempool_df is None:
+                        mempool_df = await self._fetch_mempool_onchain()
+                    col = BLOCKCHAIN_CHARTS[chart]
+                    if not mempool_df.empty and col in mempool_df.columns:
+                        df = mempool_df[["date", col]].dropna(subset=[col])
+                        if not df.empty:
+                            logger.info(
+                                "Fallback mempool.space: %s (%d точек)", chart, len(df))
                 if not df.empty:
                     frames.append(df)
             if not frames:
@@ -168,10 +229,17 @@ class ExternalDataCollector:
 
         async def loader() -> list[dict]:
             frames = []
+            mempool_df: pd.DataFrame | None = None  # ленивый fallback
             for chart in BLOCKCHAIN_CHARTS:
                 df = await self._fetch_blockchain_chart(
                     chart, start_date=start_date, chunk_days=90,
                 )
+                if df.empty and chart in ("hash-rate", "difficulty"):
+                    if mempool_df is None:
+                        mempool_df = await self._fetch_mempool_onchain()
+                    col = BLOCKCHAIN_CHARTS[chart]
+                    if not mempool_df.empty and col in mempool_df.columns:
+                        df = mempool_df[["date", col]].dropna(subset=[col])
                 if not df.empty:
                     frames.append(df)
             if not frames:
