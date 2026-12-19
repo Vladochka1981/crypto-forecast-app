@@ -151,6 +151,20 @@ async def trade_manual(direction: str):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+@router.post("/trade/close")
+async def trade_close(trade_id: int):
+    """Ручное закрытие открытой сделки по текущей цене (игнорируя горизонт)."""
+    from app.services.scheduler import close_trade_manually
+    try:
+        result = await close_trade_manually(trade_id)
+        return JSONResponse({"status": "ok", **result})
+    except RuntimeError as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    except Exception as e:
+        logger.exception("Ошибка в /trade/close")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
 @router.get("/versions")
 def versions():
     """Список версий для UI (из archive/) — только с aci_state.json."""

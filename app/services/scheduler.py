@@ -71,15 +71,20 @@ async def _update_aci():
         logger.exception("scheduler: _update_aci failed")
 
 
-async def _collect_klines():
-    """Каждые 4 часа — свечи из Binance (incremental, save внутри)."""
+async def _collect_klines(check_signal: bool = True):
+    """Каждые 4 часа — свечи из Binance (incremental, save внутри).
+
+    check_signal=False — для boot-запуска: только догнать данные и закрыть
+    просроченные сделки, без открытия новой сделки по сигналу.
+    """
     try:
         df, _, n = await data_collector.get_incremental()
         logger.info("scheduler: klines incremental: %s new rows", n)
         # Кэш price обновится при следующем /dashboard (TTL 60с)
         await _update_aci()
         await _update_virtual_trading()
-        await _check_signal_and_open()
+        if check_signal:
+            await _check_signal_and_open()
     except Exception:
         logger.exception("scheduler: collect_klines failed")
 
@@ -293,10 +298,12 @@ async def _update_virtual_trading():
         logger.exception("scheduler: _update_virtual_trading failed")
 
 
-async def _close_single_trade(trade_id: int):
+async def _close_single_trade(trade_id: int, force: bool = False) -> dict | None:
     """Закрывает конкретную сделку по текущей цене и возвращает капитал.
 
-    Вызывается точным one-shot таймером (date job) и fallback-опросом.
+    Вызывается точным one-shot таймером (date job), fallback-опросом и
+    ручным закрытием (force=True — немедленно, не дожидаясь горизонта).
+    Возвращает параметры закрытия или None, если сделка не была закрыта.
     """
     from datetime import datetime, timezone as _tz
     from app.services.data_collector import data_collector
@@ -305,25 +312,26 @@ async def _close_single_trade(trade_id: int):
         trade = await db_repository.get_trade_by_id(trade_id)
         if not trade or trade["status"] != "OPEN":
             logger.info("scheduler: _close_single_trade #%d уже закрыта/не найдена", trade_id)
-            return
+            return None
 
-        # ★ Перепроверка: не закрывать раньше горизонта самой сделки
-        opened_at = datetime.fromisoformat(str(trade["opened_at"]))
-        if opened_at.tzinfo is None:
-            opened_at = opened_at.replace(tzinfo=_tz.utc)
-        horizon_hours = float(trade["horizon"]) * 4
-        time_held = (datetime.now(_tz.utc) - opened_at).total_seconds() / 3600
-        if time_held < horizon_hours:
-            from datetime import timedelta
-            close_at = opened_at + timedelta(hours=horizon_hours)
-            scheduler.add_job(
-                _close_single_trade, "date", run_date=close_at,
-                args=[trade_id], id=f"close_trade_{trade_id}",
-                replace_existing=True, misfire_grace_time=300,
-            )
-            logger.info("scheduler: _close_single_trade #%d ещё рано (%.1f/%.1f ч) — таймер переназначен",
-                        trade_id, time_held, horizon_hours)
-            return
+        # ★ Перепроверка горизонта (кроме ручного закрытия force=True)
+        if not force:
+            opened_at = datetime.fromisoformat(str(trade["opened_at"]))
+            if opened_at.tzinfo is None:
+                opened_at = opened_at.replace(tzinfo=_tz.utc)
+            horizon_hours = float(trade["horizon"]) * 4
+            time_held = (datetime.now(_tz.utc) - opened_at).total_seconds() / 3600
+            if time_held < horizon_hours:
+                from datetime import timedelta
+                close_at = opened_at + timedelta(hours=horizon_hours)
+                scheduler.add_job(
+                    _close_single_trade, "date", run_date=close_at,
+                    args=[trade_id], id=f"close_trade_{trade_id}",
+                    replace_existing=True, misfire_grace_time=300,
+                )
+                logger.info("scheduler: _close_single_trade #%d ещё рано (%.1f/%.1f ч) — таймер переназначен",
+                            trade_id, time_held, horizon_hours)
+                return None
 
         direction = trade["direction"]
         entry_price = float(trade["entry_price"])
@@ -369,9 +377,25 @@ async def _close_single_trade(trade_id: int):
             trade_id, entry_price, exit_price, net_pnl, capital_used, new_balance,
         )
 
-        # ★ Сигнал будет проверен следующим циклом _collect_klines (XX:01)
+        return {
+            "trade_id": trade_id,
+            "direction": direction,
+            "entry_price": entry_price,
+            "exit_price": exit_price,
+            "pnl": net_pnl,
+            "balance": new_balance,
+        }
     except Exception:
         logger.exception("scheduler: _close_single_trade #%d failed", trade_id)
+        return None
+
+
+async def close_trade_manually(trade_id: int) -> dict:
+    """Ручное закрытие сделки по текущей цене (игнорируя горизонт)."""
+    result = await _close_single_trade(trade_id, force=True)
+    if result is None:
+        raise RuntimeError(f"Сделка #{trade_id} не найдена или уже закрыта")
+    return result
 
 
 async def _collect_news():

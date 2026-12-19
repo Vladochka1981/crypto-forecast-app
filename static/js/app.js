@@ -924,6 +924,24 @@ async function openManualTrade(direction) {
     }
 }
 
+async function closeManualTrade(tradeId) {
+    const msg = document.getElementById('manual-trade-msg');
+    if (msg) { msg.textContent = 'Закрываем...'; msg.style.color = '#666'; }
+    try {
+        const r = await fetch(`/trade/close?trade_id=${tradeId}`, { method: 'POST' });
+        const d = await r.json();
+        if (d.error) {
+            if (msg) { msg.textContent = 'Ошибка: ' + d.error; msg.style.color = 'red'; }
+            return;
+        }
+        if (msg) { msg.textContent = `✓ Закрыта #${tradeId}, PnL $${d.pnl.toFixed(2)}`; msg.style.color = '#22c55e'; }
+        loadVirtualPortfolio();
+        loadEquityChart();
+    } catch (e) {
+        if (msg) { msg.textContent = 'Ошибка сети'; msg.style.color = 'red'; }
+    }
+}
+
 async function loadVirtualPortfolio() {
     try {
         const res = await fetch('/virtual_portfolio');
@@ -940,7 +958,10 @@ async function loadVirtualPortfolio() {
                     const color = t.direction === 'BUY' ? '#22c55e' : '#ef4444';
                     const manualBadge = t.manual ? ' <span title="Ручная сделка">🖐</span>' : '';
                     html += `<div style="margin-bottom: 6px; padding: 6px; border: 1px solid #eee; border-radius: 4px;">`;
+                    html += `<div style="display: flex; justify-content: space-between; align-items: center;">`;
                     html += `<div><span style="color: ${color}; font-weight: bold;">${t.direction}</span>${manualBadge} — $${t.entry_price.toFixed(2)}</div>`;
+                    html += `<button onclick="closeManualTrade(${t.id})" style="padding: 3px 8px; background: #6b7280; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer;">Закрыть</button>`;
+                    html += `</div>`;
                     html += `<div style="font-size: 12px; color: #666;">Открыта (МСК): ${mskDateTimeFromSqlite(t.opened_at)}</div>`;
                     html += `<div style="font-size: 12px; color: #666;">Модель: ${t.model_name}, h=${t.horizon}</div>`;
                     html += `</div>`;

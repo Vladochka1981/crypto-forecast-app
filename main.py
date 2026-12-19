@@ -24,8 +24,10 @@ async def lifespan(app: FastAPI):
     # 1. Сначала инициализируем схему (SQLite; для Postgres — no-op)
     await db_repository._init_schema()
 
-    # 2. Потом — фоновые boot-задачи (данные уже есть куда писать)
-    asyncio.create_task(_collect_klines())
+    # 2. Потом — фоновые boot-задачи (данные уже есть куда писать).
+    #    ВАЖНО: без открытия сделки по сигналу — только догнать данные и
+    #    закрыть просроченное. Сигнал проверяется по расписанию (XX:01).
+    asyncio.create_task(_collect_klines(check_signal=False))
     asyncio.create_task(_collect_external())
 
     # 3. Регулярный scheduler
