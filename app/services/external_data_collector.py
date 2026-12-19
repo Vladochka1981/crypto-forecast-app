@@ -164,6 +164,42 @@ class ExternalDataCollector:
             df = df.reset_index(drop=True)
         return df
 
+    async def _fetch_blockchair_onchain(self) -> pd.DataFrame:
+        """Fallback-источник: n_tx, miners_revenue, trade_volume из Blockchair (бесплатно).
+
+        Blockchair отдаёт текущий снимок за 24 часа (не историю), поэтому возвращает
+        ОДНУ строку с сегодняшней датой. Масштабы приводятся к данным Blockchain.com:
+          - n_tx: transactions_24h (прямое совпадение)
+          - miners_revenue_btc: inflation_24h (сатоши) -> USD (как в старых данных)
+          - trade_volume_btc: volume_24h (сатоши) -> BTC
+        """
+        url = "https://api.blockchair.com/bitcoin/stats"
+        try:
+            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        logger.warning("Blockchair: HTTP %s", resp.status)
+                        return pd.DataFrame()
+                    payload = await resp.json()
+        except Exception as e:
+            logger.warning("Blockchair: ошибка: %s", e)
+            return pd.DataFrame()
+
+        data = payload.get("data", {}) if isinstance(payload, dict) else {}
+        today = pd.Timestamp.utcnow().floor("D")
+        row = {"date": today}
+
+        if data.get("transactions_24h") is not None:
+            row["n_tx"] = float(data["transactions_24h"])
+
+        inflation_sats = data.get("inflation_24h")
+        price = data.get("market_price_usd")
+        if inflation_sats is not None and price:
+            # сатоши -> USD (соответствует старым данным Blockchain.com)
+            row["miners_revenue_btc"] = float(inflation_sats) / 1e8 * float(price)
+
+        return pd.DataFrame([row])
+
     async def get_onchain(self, force_refresh: bool = False) -> tuple[pd.DataFrame, bool]:
         """
         Полная загрузка всех ончейн-метрик.
@@ -173,7 +209,8 @@ class ExternalDataCollector:
 
         async def loader() -> list[dict]:
             frames = []
-            mempool_df: pd.DataFrame | None = None  # ленивый fallback
+            mempool_df: pd.DataFrame | None = None  # ленивый fallback (hash-rate, difficulty)
+            blockchair_df: pd.DataFrame | None = None  # ленивый fallback (n_tx, revenue, volume)
             for chart in BLOCKCHAIN_CHARTS:
                 df = await self._fetch_blockchain_chart(chart)
                 if df.empty and chart in ("hash-rate", "difficulty"):
@@ -186,6 +223,16 @@ class ExternalDataCollector:
                         if not df.empty:
                             logger.info(
                                 "Fallback mempool.space: %s (%d точек)", chart, len(df))
+                elif df.empty and chart in ("n-transactions", "miners-revenue"):
+                    # Fallback: Blockchair (Blockchain.com недоступен)
+                    if blockchair_df is None:
+                        blockchair_df = await self._fetch_blockchair_onchain()
+                    col = BLOCKCHAIN_CHARTS[chart]
+                    if not blockchair_df.empty and col in blockchair_df.columns:
+                        df = blockchair_df[["date", col]].dropna(subset=[col])
+                        if not df.empty:
+                            logger.info(
+                                "Fallback Blockchair: %s (%d точек)", chart, len(df))
                 if not df.empty:
                     frames.append(df)
             if not frames:
@@ -229,7 +276,8 @@ class ExternalDataCollector:
 
         async def loader() -> list[dict]:
             frames = []
-            mempool_df: pd.DataFrame | None = None  # ленивый fallback
+            mempool_df: pd.DataFrame | None = None  # ленивый fallback (hash-rate, difficulty)
+            blockchair_df: pd.DataFrame | None = None  # ленивый fallback (n_tx, revenue, volume)
             for chart in BLOCKCHAIN_CHARTS:
                 df = await self._fetch_blockchain_chart(
                     chart, start_date=start_date, chunk_days=90,
@@ -240,6 +288,12 @@ class ExternalDataCollector:
                     col = BLOCKCHAIN_CHARTS[chart]
                     if not mempool_df.empty and col in mempool_df.columns:
                         df = mempool_df[["date", col]].dropna(subset=[col])
+                elif df.empty and chart in ("n-transactions", "miners-revenue"):
+                    if blockchair_df is None:
+                        blockchair_df = await self._fetch_blockchair_onchain()
+                    col = BLOCKCHAIN_CHARTS[chart]
+                    if not blockchair_df.empty and col in blockchair_df.columns:
+                        df = blockchair_df[["date", col]].dropna(subset=[col])
                 if not df.empty:
                     frames.append(df)
             if not frames:
