@@ -457,7 +457,7 @@ class ExternalDataCollector:
     async def get_fred_incremental(
         self, force_refresh: bool = False,
     ) -> tuple[pd.DataFrame, bool, int]:
-        """Инкрементальная загрузка FRED с перекрытием 3 дня."""
+        """Инкрементальная загрузка FRED с перекрытием 45 дней (чтобы ловить месячные серии, напр. GEPUCURRENT)."""
         from app.services.database_repository import db_repository
 
         last_date = await db_repository.get_macro_last_date()   # ★ await
@@ -465,7 +465,7 @@ class ExternalDataCollector:
             df, is_stale = await self.get_fred(force_refresh=force_refresh)
             return df, is_stale, len(df)
 
-        start_date = (last_date - pd.Timedelta(days=3)).strftime("%Y-%m-%d")
+        start_date = (last_date - pd.Timedelta(days=45)).strftime("%Y-%m-%d")
         cache_key = "fred_incremental"
 
         async def loader() -> list[dict]:

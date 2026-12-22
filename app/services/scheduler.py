@@ -358,9 +358,18 @@ async def _close_single_trade(trade_id: int, force: bool = False) -> dict | None
         # position_value = qty * entry_price / (1 - FEE_RATE)
         capital_used = (qty * entry_price) / (1 - FEE_RATE)
 
-        # Критическая секция: чтение баланса + запись (атомарно по lock),
-        # чтобы два одновременных закрытия не потеряли возврат капитала.
+        # Критическая секция: перепроверка статуса + чтение баланса + запись
+        # (атомарно по lock), чтобы два одновременных закрытия не вернули
+        # капитал дважды (отсюда «лишняя тысяча» на балансе).
         async with _trade_lock:
+            # ★ Повторная проверка статуса ВНУТРИ lock — защита от двойного закрытия
+            trade_now = await db_repository.get_trade_by_id(trade_id)
+            if not trade_now or trade_now["status"] != "OPEN":
+                logger.info(
+                    "scheduler: _close_single_trade #%d закрыта конкурентно — пропускаем",
+                    trade_id,
+                )
+                return None
             balance = await db_repository.get_balance()
             new_balance = balance + capital_used + net_pnl
             await db_repository.close_virtual_trade(trade_id, exit_price, net_pnl, new_balance)
