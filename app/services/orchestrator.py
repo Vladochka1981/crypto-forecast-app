@@ -379,6 +379,69 @@ class Orchestrator:
         warnings: list[str] = []
         now_utc = _dt.utcnow()
 
+        def _age_hours(v):
+            """Возраст даты в часах; None если не определимо."""
+            if v is None:
+                return None
+            try:
+                s = str(v).replace("Z", "+00:00")
+                dt = _dt.fromisoformat(s)
+                if dt.tzinfo is not None:
+                    dt = dt.replace(tzinfo=None)
+                return (now_utc - dt).total_seconds() / 3600.0
+            except Exception:
+                return None
+
+        # --- Свежесть источников данных ---
+        oc_age = _age_hours(onchain_last)
+        if oc_age is None:
+            warnings.append("Ончейн-данные отсутствуют")
+        elif oc_age > 72:
+            warnings.append(f"Ончейн-данные устарели (~{oc_age / 24:.0f} дн)")
+
+        mc_age = _age_hours(macro_last)
+        if mc_age is None:
+            warnings.append("Макро-данные (FRED) отсутствуют")
+        elif mc_age > 72:
+            warnings.append(f"Макро-данные (FRED) устарели (~{mc_age / 24:.0f} дн)")
+
+        fng_age = _age_hours(fng.get("date") if fng else None)
+        if fng_age is None:
+            warnings.append("Fear & Greed отсутствует")
+        elif fng_age > 48:
+            warnings.append(f"Fear & Greed устарел (~{fng_age / 24:.0f} дн)")
+
+        kl_age = _age_hours(last_date)
+        if kl_age is None:
+            warnings.append("Свечи отсутствуют")
+        elif kl_age > 8:
+            warnings.append(f"Свечи устарели (~{kl_age:.0f} ч)")
+
+        # --- Открытая сделка держится дольше своего горизонта ---
+        try:
+            for t in await db_repository.get_open_trades():
+                ot_age = _age_hours(t.get("opened_at"))
+                h = int(t.get("horizon") or 0)
+                if ot_age is not None and h > 0 and ot_age > h * 4 + 1:
+                    warnings.append(
+                        f"Сделка #{t.get('id')} ({t.get('direction')} h={h}) "
+                        f"просрочена — держится дольше горизонта"
+                    )
+        except Exception:
+            pass
+
+        # --- Стратегия не задана / модель без задеплоенной версии ---
+        try:
+            cfg = await db_repository.get_strategy_config()
+            if not cfg:
+                warnings.append("Стратегия не задана — робот не торгует")
+            else:
+                smn = cfg.get("model_name")
+                if smn and not await get_champion(smn):
+                    warnings.append(f"У модели стратегии ({smn}) нет задеплоенной версии")
+        except Exception:
+            pass
+
         if price_stale:
             last_str = ""
             if last_date:
