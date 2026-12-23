@@ -303,7 +303,7 @@ async def get_virtual_portfolio():
 
     balance = await db_repository.get_balance()
     open_trades = await db_repository.get_open_trades()
-    history = await db_repository.get_closed_trades(limit=20)
+    history = await db_repository.get_closed_trades(limit=40)
 
     return JSONResponse({
         "balance": balance,

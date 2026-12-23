@@ -116,12 +116,12 @@
             </div>
 
             <!-- Блок истории сделок -->
-            <div class="card" style="margin-top: 20px; padding: 15px;">
+            <div class="card" style="margin-top: 20px; padding: 15px; display: flex; flex-direction: column;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                     <h3 style="margin: 0;">История виртуальных сделок</h3>
                     <a href="/export_trades" class="btn-secondary" style="padding: 5px 10px; font-size: 12px; text-decoration: none;">Скачать историю (CSV)</a>
                 </div>
-                <div id="trades-history" style="max-height: 300px; overflow-y: auto;">
+                <div id="trades-history" style="flex: 1; min-height: 0; overflow-y: auto;">
                     Загрузка...
                 </div>
             </div>

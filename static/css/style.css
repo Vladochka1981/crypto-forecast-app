@@ -118,7 +118,11 @@ button:disabled { background: #6c7a89; cursor: wait; }
 .chart-panel {
     display: flex;
     flex-direction: column;
-    align-self: start;
+    align-self: stretch;
+}
+.chart-panel > .card:last-child {
+    flex: 1 1 0;
+    min-height: 0;
 }
 .chart-panel #chart {
     height: 380px;

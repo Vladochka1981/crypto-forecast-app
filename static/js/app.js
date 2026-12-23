@@ -987,7 +987,7 @@ async function loadVirtualPortfolio() {
             if (!data.history || data.history.length === 0) {
                 tableEl.innerHTML = '<div style="color: #666;">Сделок пока нет</div>';
             } else {
-                let table = `<div style="max-height: 165px; overflow-y: auto;">
+                let table = `<div>
                     <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                     <thead>
                         <tr style="border-bottom: 1px solid #ddd; text-align: left;">
